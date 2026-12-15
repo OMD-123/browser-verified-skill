@@ -1,3 +1,7 @@
 # The bundle is generated. Committing it formatted makes every diff huge;
 # committing it as the build produces it makes the diff show the change.
 scripts/bv.mjs linguist-generated=true -diff
+
+# The evidence packet is hashed in its MANIFEST.json. Evidence is kept
+# byte for byte: no line-ending conversion on checkout.
+packets/** -text
