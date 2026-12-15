@@ -34,6 +34,8 @@ export interface RawElement {
   inForm?: boolean;
   /** The method of the enclosing form. */
   formMethod?: string;
+  /** Whether the element is contenteditable. */
+  contentEditable?: boolean;
   /** The element's outer HTML, truncated. */
   html?: string;
 }
@@ -54,6 +56,11 @@ export interface ElementFacts {
   formMethod?: string;
   /** Whether the element is a file input. */
   isFileInput?: boolean;
+  /**
+   * Whether Enter inserts a line break rather than submitting the form:
+   * a `<textarea>` or a contenteditable element.
+   */
+  multiline?: boolean;
   /** The element's outer HTML, truncated. */
   html?: string;
 }
@@ -155,6 +162,10 @@ export function computeElementFacts(raw: RawElement): ElementFacts {
   if (raw.type !== undefined) facts.inputType = raw.type;
   if (raw.tag === 'input' && (raw.type ?? '').toLowerCase() === 'file') {
     facts.isFileInput = true;
+  }
+
+  if (raw.tag === 'textarea' || raw.contentEditable === true) {
+    facts.multiline = true;
   }
 
   if (raw.inForm === true) {

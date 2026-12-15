@@ -22,6 +22,9 @@ import type { ActionRequest } from '../actions/locate.js';
 import { VERSION } from '../version.js';
 import { stripUrlMarker } from '../safety/contact.js';
 
+/** How many network responses a session keeps for verification. */
+const MAX_NETWORK_FACTS = 500;
+
 /** Options for creating a session. */
 export interface SessionOptions {
   /** The run store that records the session's steps. */
@@ -190,6 +193,18 @@ export class BrowserSession {
       this.failedRequests.push(
         `${request.method()} ${request.url()}: ${request.failure()?.errorText ?? 'failed'}`,
       );
+    });
+    // The responses the page saw, for `network_response` conditions. Without
+    // this the list stayed empty and such a condition could never pass.
+    page.on('response', (response) => {
+      this.networkFacts.push({
+        url: response.url(),
+        status: response.status(),
+        at: new Date().toISOString(),
+      });
+      if (this.networkFacts.length > MAX_NETWORK_FACTS) {
+        this.networkFacts.splice(0, this.networkFacts.length - MAX_NETWORK_FACTS);
+      }
     });
     page.on('popup', (popup) => {
       this.sessionState.registerPopup(popup);

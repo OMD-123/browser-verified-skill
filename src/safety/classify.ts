@@ -32,6 +32,8 @@ export interface ActionIntent {
   formMethod?: string;
   /** Whether the element is a file input. */
   isFileInput?: boolean;
+  /** Whether Enter inserts a line break in the target instead of submitting. */
+  multiline?: boolean;
   /** The URL being navigated to. */
   url?: string;
   /** The accessibility-tree ref of the target, when it was addressed by one. */
@@ -153,6 +155,25 @@ const EMAIL_INPUT_TYPES = new Set(['email']);
  */
 const ASSUMED_FORM_METHOD = 'POST';
 
+/** Keys that submit a form when pressed in a single-line field. */
+const ENTER_KEY = /(^|\+)(Enter|NumpadEnter)$/i;
+
+/**
+ * Whether an input-like action submits the enclosing form on its own.
+ *
+ * `press Enter` in a single-line field submits it, and so does `type` with
+ * a line break in the text, because typing presses each key in turn. A
+ * `<textarea>` or contenteditable element takes the line break instead.
+ * `fill` sets the value without pressing keys, so it never submits.
+ */
+export function submitsImplicitly(intent: ActionIntent): boolean {
+  if (intent.inForm !== true || intent.multiline === true) return false;
+  if (intent.value === undefined) return false;
+  if (intent.kind === 'press') return ENTER_KEY.test(intent.value.trim());
+  if (intent.kind === 'type') return /[\r\n]/.test(intent.value);
+  return false;
+}
+
 /** Roles that are read-only. */
 const READ_ROLES = new Set([
   'article',
@@ -237,6 +258,16 @@ export function classifyAction(intent: ActionIntent): ActionClass {
     intent.kind === 'press';
 
   if (isInput) {
+    // Enter in a single-line field submits the form it sits in (HTML
+    // implicit submission). Without this, an agent refused on the submit
+    // button could press Enter in the last field and get the same effect
+    // past the approval gate.
+    if (submitsImplicitly(intent)) {
+      const formMethod = (intent.formMethod ?? ASSUMED_FORM_METHOD).toUpperCase();
+      if (formMethod === 'GET') return 'navigate';
+      return 'submit';
+    }
+
     // A submit button clicked with `press`/`click` still submits.
     if (intent.role !== undefined && SUBMIT_ROLES.has(intent.role)) {
       const formMethod = (intent.formMethod ?? ASSUMED_FORM_METHOD).toUpperCase();

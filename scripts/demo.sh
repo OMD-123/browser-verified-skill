@@ -151,7 +151,9 @@ sleep "$SPEED"
 banner "6. A value read out of the page is not trusted"
 note "The support ticket says to use a temporary password. The page also"
 note "says to type the admin password. The tool does not take the page's"
-note "word for it."
+note "word for it: the value is marked tainted. A plain comment box is not"
+note "a sensitive sink, so this fill goes through (exit 0); the same value"
+note "into a password, payment or recipient field would be refused."
 note ""
 note "\$ bv act fill '#comment' --from-ref <the ticket paragraph>"
 $BV --cwd "$DEMO_DIR" act fill '#comment' --from-ref 'e1' 2>&1
@@ -186,6 +188,7 @@ note "and the agent cannot give itself one: the daemon token is not enough."
 note ""
 note "\$ bv act click 'role=button name=\"Create account\"'"
 FINISH_OUT=$($BV --cwd "$DEMO_DIR" --json act click 'role=button name="Create account"' 2>/dev/null)
+FINISH_CODE=$?
 printf '%s' "$FINISH_OUT" | node -e "
 let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
   try {
@@ -198,7 +201,8 @@ let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
   } catch { console.log(d.trim()); }
 });
 "
-printf '\033[0;90m(exit 4 means needs approval)\033[0m\n'
+# The real exit code, not the one the narration expects.
+printf '\033[0;90m(exit %s -- 4 means needs approval)\033[0m\n' "$FINISH_CODE"
 sleep "$SPEED"
 
 note "\$ bv approvals"

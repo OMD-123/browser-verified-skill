@@ -67,6 +67,8 @@ function collectRawElement(element: unknown): RawElement {
   const placeholder = el.getAttribute('placeholder');
   if (placeholder !== null) raw.placeholder = placeholder;
 
+  if (el.isContentEditable) raw.contentEditable = true;
+
   const text = (el.textContent ?? '').trim();
   if (text.length > 0) raw.text = text;
 

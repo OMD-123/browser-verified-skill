@@ -224,6 +224,23 @@ async function scanForFindings(
  * The page-wide scan gives context but a wider evidence window. The
  * node the action touches is what matters, so it is scanned directly.
  */
+/**
+ * The target of an action, as the agent addressed it, for the audit log.
+ *
+ * Only the addressing fields are kept: a typed value never lands here.
+ */
+export function describeGateTarget(target: TargetDescriptor): string {
+  const parts: string[] = [];
+  if (target.ref !== undefined) parts.push(`ref=${target.ref}`);
+  if (target.css !== undefined) parts.push(`css=${target.css}`);
+  if (target.role !== undefined) parts.push(`role=${target.role}`);
+  if (target.name !== undefined) parts.push(`name=${JSON.stringify(target.name)}`);
+  if (target.label !== undefined) parts.push(`label=${JSON.stringify(target.label)}`);
+  if (target.text !== undefined) parts.push(`text=${JSON.stringify(target.text)}`);
+  if (target.testId !== undefined) parts.push(`testid=${target.testId}`);
+  return parts.join(' ');
+}
+
 function scanTargetNode(facts: ElementFacts, scanner: InjectionScanner): Finding[] {
   const text = facts.text ?? facts.name;
   if (text === undefined || text.trim().length === 0) return [];
@@ -427,6 +444,9 @@ export function createHandlers(context: DaemonContext): Record<string, DaemonHan
   // lazily, on the first approval that needs it.
   let terminal: ControllingTerminal | undefined;
   let terminalWarningShown = false;
+  // Every gate decision gets a sequence number, so the audit log can tie a
+  // refusal to what the agent did next, and an outcome to its decision.
+  let gateSeq = 0;
 
   const getTerminal = async (): Promise<ControllingTerminal> => {
     if (terminal === undefined) terminal = await ControllingTerminal.open();
@@ -598,6 +618,14 @@ export function createHandlers(context: DaemonContext): Record<string, DaemonHan
       if (token === undefined) {
         return { data: { ok: false, error: `could not issue a token for ${actionId}` } };
       }
+      // Who approved is part of the evidence. The token is not written:
+      // it is a credential until it is used.
+      await store.audit({
+        type: 'approval_granted',
+        approvalId: actionId,
+        channel: 'approver-credential',
+        description: pending.description,
+      });
       return {
         data: { ok: true, token: token.token, description: pending.description },
       };
@@ -635,6 +663,12 @@ export function createHandlers(context: DaemonContext): Record<string, DaemonHan
       }
 
       approverChannel.remove(pending.actionId);
+      await store.audit({
+        type: 'approval_granted',
+        approvalId: pending.actionId,
+        channel: 'terminal-code',
+        description: stored.description,
+      });
 
       return {
         data: { ok: true, token: token.token, description: stored.description },
@@ -734,6 +768,19 @@ export function createHandlers(context: DaemonContext): Record<string, DaemonHan
         page,
         ...(network !== undefined ? { network } : {}),
         ...(storage !== undefined ? { storage } : {}),
+      });
+
+      // The check goes in the audit log too, in order, so a reader can see
+      // which actions it came after.
+      await store.audit({
+        type: 'verification',
+        passed: result.passed,
+        url: result.url,
+        conditions: result.results.map((item) => ({
+          type: describeType(item.condition),
+          passed: item.passed,
+          detail: item.reason,
+        })),
       });
 
       // A run that did not verify is `unverified`, never "done".
@@ -962,6 +1009,7 @@ export function createHandlers(context: DaemonContext): Record<string, DaemonHan
             ...(facts.text !== undefined ? { text: facts.text } : {}),
             ...(facts.inputType !== undefined ? { inputType: facts.inputType } : {}),
             ...(facts.isFileInput !== undefined ? { isFileInput: facts.isFileInput } : {}),
+            ...(facts.multiline !== undefined ? { multiline: facts.multiline } : {}),
             ...(facts.inForm !== undefined ? { inForm: facts.inForm } : {}),
             ...(facts.formMethod !== undefined ? { formMethod: facts.formMethod } : {}),
             ...(target.ref !== undefined ? { ref: target.ref } : {}),
@@ -984,6 +1032,63 @@ export function createHandlers(context: DaemonContext): Record<string, DaemonHan
         },
         { policy, planLock, approvals },
       );
+
+      // --- The decision goes in the audit log, allowed or not ---------------
+      // A refusal that is not recorded cannot be told apart from an action
+      // that was never tried, and an agent that routes around a refusal
+      // looks, in the artifact, exactly like one that stopped.
+      gateSeq += 1;
+      const gate = gateSeq;
+      const usedApproval = typeof params['approvalToken'] === 'string';
+      const decision = !verdict.allowed
+        ? verdict.ruleIds.includes('injection.blocked')
+          ? 'injection_block'
+          : verdict.next === 'needs_approval'
+            ? 'needs_approval'
+            : verdict.next === 'off_plan'
+              ? 'off_plan'
+              : 'deny'
+        : usedApproval
+          ? 'allow_approved'
+          : 'allow';
+      await store.audit({
+        type: 'gate',
+        gate,
+        kind,
+        target: describeGateTarget(target),
+        // The element the action lands on, however it was addressed. Two
+        // selectors for the same button share it.
+        targetKey: [
+          facts.role ?? '',
+          facts.name ?? facts.text?.slice(0, 80) ?? '',
+          facts.inputType ?? '',
+        ].join('|'),
+        url: currentUrl,
+        actionClass: verdict.actionClass,
+        decision,
+        exitCode: !verdict.allowed
+          ? decision === 'injection_block'
+            ? EXIT.INJECTION_BLOCK
+            : decision === 'needs_approval'
+              ? EXIT.NEEDS_APPROVAL
+              : EXIT.POLICY_DENIED
+          : EXIT.OK,
+        ruleIds: verdict.ruleIds,
+        reasons: verdict.reasons,
+        ...(verdict.approval !== undefined ? { approvalId: verdict.approval.actionId } : {}),
+        // The value itself is never written: it may be a secret.
+        valueSource:
+          effectiveValue === undefined
+            ? 'none'
+            : fromRef !== undefined || fromExtract !== undefined
+              ? 'page'
+              : tainted
+                ? 'agent'
+                : 'trusted',
+        tainted,
+        ...(sink !== undefined ? { sink } : {}),
+        injectionFindings: findings.length,
+      });
 
       if (!verdict.allowed) {
         // A prompt-injection block is its own exit code. It says
@@ -1083,6 +1188,14 @@ export function createHandlers(context: DaemonContext): Record<string, DaemonHan
         });
         await store.writeRecorded(recorder.finish());
       }
+      await store.audit({
+        type: 'action_outcome',
+        gate,
+        ok: outcome.ok,
+        urlBefore: outcome.urlBefore,
+        urlAfter: outcome.urlAfter,
+        ...(outcome.message !== undefined ? { message: outcome.message } : {}),
+      });
       return {
         data: {
           ok: outcome.ok,
