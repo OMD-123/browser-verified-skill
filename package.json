@@ -76,7 +76,12 @@
     "README.md",
     "docs/SECURITY.md",
     "docs/KNOWN_LIMITATIONS.md",
-    "docs/DEMO.md"
+    "docs/DEMO.md",
+    "docs/AGENT-DEMO.md",
+    "docs/agent-demo.mp4",
+    "docs/agent-demo-poster.jpg",
+    "docs/demo.mp4",
+    "docs/demo-poster.jpg"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -93,11 +98,15 @@
     "build": "tsup",
     "demo": "bash scripts/demo.sh",
     "demo:record": "python3 scripts/render-demo.py",
+    "demo:agent": "bash scripts/demo-agent-live.sh",
+    "demo:posters": "python3 scripts/make-posters.py",
+    "demo:page": "tsx scripts/render-demo-page.ts",
+    "package:skill": "bash scripts/package-skill.sh",
     "docs:tree": "tsx scripts/generate-tree.ts",
     "docs:check": "tsx scripts/check-docs.ts",
     "cli": "tsx src/cli/main.ts",
     "fixtures": "tsx fixtures/server.ts",
-    "verify:all": "npm run typecheck && npm run lint && npm run test && npm run build && npm run docs:check",
+    "verify:all": "npm run typecheck && npm run lint && npm run test && npm run build && npm run docs:check && npm run demo:page",
     "acceptance": "node scripts/acceptance.mjs",
     "prepublishOnly": "npm run verify:all && npm run build"
   },

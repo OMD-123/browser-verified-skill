@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -345,6 +345,314 @@ describe('the published artifact', () => {
     expect(demo).toContain('approve');
     expect(demo).toContain('compile');
     expect(demo).toContain('verify');
+  });
+
+  it('has a video poster in the README that points at a playable file', async () => {
+    // GitHub does NOT render a <video> tag in a README. It strips it and
+    // renders an empty paragraph. Nor does the image syntax work: an
+    // mp4 through ![](...) is a broken image.
+    //
+    // So the README shows a POSTER IMAGE that links to a playable mp4.
+    // The poster is served from the repository; the video is served
+    // from GitHub Pages, which serves mp4 as video/mp4 with range
+    // support, so a browser can actually play it.
+    const readme = await readFile(join(ROOT, 'README.md'), 'utf8');
+
+    // No <video> tag: GitHub would strip it.
+    expect(readme, 'a <video> tag is stripped by GitHub').not.toMatch(/<video\b/);
+
+    // The README shows a GIF, which GitHub renders inline. It has to
+    // be a real file.
+    const gifs = [...readme.matchAll(/<img\s+src="(docs\/[^"]+\.gif)"/g)].map((m) => m[1] ?? '');
+    expect(gifs.length, 'the README has no demo gif').toBeGreaterThan(0);
+
+    for (const gif of gifs) {
+      expect(existsSync(join(ROOT, gif)), `${gif} is missing`).toBe(true);
+    }
+
+    // A GIF that is too big is a GIF that does not get looked at, and
+    // it makes the repository clone slow for everyone.
+    for (const gif of gifs) {
+      const size = statSync(join(ROOT, gif)).size;
+      expect(
+        size,
+        `${gif} is ${Math.round(size / 1024)} KiB, which is too big for a README`,
+      ).toBeLessThan(1_500_000);
+    }
+
+    // Each poster links to a playable URL, not to the repository file.
+    // The repository file is served as octet-stream, so it downloads.
+    const links = [...readme.matchAll(/<a href="(https?:\/\/[^"]+\.mp4)"/g)].map((m) => m[1] ?? '');
+    expect(links.length, 'a poster does not link to a video').toBeGreaterThan(0);
+
+    for (const link of links) {
+      expect(link, 'the video link points at the repository file, which downloads').toMatch(
+        /github\.io/,
+      );
+    }
+  });
+
+  it('describes an unserialisable tool result instead of stringifying it badly', async () => {
+    // An object that cannot be serialised must never become
+    // "[object Object]". A circular reference is the case that matters.
+    const { toolText } = await import('../../src/mcp/server.js');
+
+    const circular: Record<string, unknown> = { name: 'loop' };
+    circular['self'] = circular;
+
+    const described = toolText(circular);
+    expect(described).not.toBe('[object Object]');
+    expect(described).toContain('cannot be serialised');
+    // The keys are named, so the reader can tell what they are looking at.
+    expect(described).toContain('self');
+
+    // The simple cases.
+    expect(toolText(undefined)).toBe('(no result)');
+    expect(toolText('plain')).toBe('plain');
+    expect(toolText(42)).toBe('42');
+    expect(toolText(true)).toBe('true');
+    expect(toolText(null)).toBe('null');
+  });
+
+  it('generates a demo page that is already formatted', async () => {
+    // The page is generated, and CI runs `prettier --check`. A
+    // generated file that is not formatted fails the build, so the
+    // generator formats its own output.
+    const { renderPage } = await import('../../src/mcp/demo-page.js');
+
+    const generated = await renderPage(join(ROOT, 'docs', 'index.html'));
+    const onDisk = await readFile(join(ROOT, 'docs', 'index.html'), 'utf8');
+
+    // The line endings are normalised before comparing. Git checks the
+    // file out with CRLF on Windows, so a byte-for-byte comparison
+    // fails there and passes on Linux -- which is the worst kind of
+    // test failure.
+    const normalise = (text: string): string => text.replace(/\r\n/g, '\n');
+
+    expect(
+      normalise(generated),
+      'the generator and the file on disk disagree -- regenerate it',
+    ).toBe(normalise(onDisk));
+
+    // And it is already in Prettier's form. The line endings are
+    // normalised first, because Git checks the file out with CRLF on
+    // Windows and Prettier's endOfLine setting is 'lf'.
+    const { check, resolveConfig } = await import('prettier');
+    const filepath = join(ROOT, 'docs', 'index.html');
+    const config = await resolveConfig(filepath);
+    const result = await check(normalise(onDisk), {
+      ...(config ?? {}),
+      filepath,
+      parser: 'html',
+    });
+    expect(result, 'the generated page is not Prettier-formatted').toBe(true);
+  });
+
+  it('finds the docs folder from the bundled CLI as well as the source', async () => {
+    // The bundled CLI lives in scripts/bv.mjs and the source lives in
+    // src/mcp/, so the depth differs. Both are tried, so a published
+    // package still finds its videos.
+    const { pagesRoot } = await import('../../src/mcp/demo-page.js');
+
+    const root = pagesRoot();
+    expect(existsSync(join(root, 'demo.mp4'))).toBe(true);
+    expect(existsSync(join(root, 'agent-demo.mp4'))).toBe(true);
+  });
+
+  it('has a demo page that names both videos and links to the repo', async () => {
+    const { renderPage, PAGE_VIDEOS } = await import('../../src/mcp/demo-page.js');
+
+    const page = await renderPage();
+
+    // Every video gets a section.
+    for (const video of PAGE_VIDEOS) {
+      expect(page).toContain(video.file);
+      expect(page).toContain(video.title);
+    }
+
+    // It is a real HTML page, with a real player in it.
+    expect(page).toContain('<video');
+    expect(page).toContain('type="video/mp4"');
+    expect(page).toContain('controls');
+
+    // And it says where the repository is.
+    expect(page).toContain('github.com/OMD-123/browser-verified-skill');
+  });
+
+  it('declares all four MCP tool annotations on every tool', async () => {
+    // MCP lets a tool declare readOnlyHint, destructiveHint,
+    // idempotentHint and openWorldHint, so a host can warn a user
+    // before invoking it. A missing hint is worse than a wrong one: a
+    // host that reads "unknown" has to assume the worst, and OpenAI's
+    // directory rejects a tool where any of the four is missing.
+    const { BROWSER_TOOLS } = await import('../../src/mcp/server.js');
+
+    expect(BROWSER_TOOLS.length).toBeGreaterThan(0);
+
+    for (const tool of BROWSER_TOOLS) {
+      for (const hint of [
+        'readOnlyHint',
+        'destructiveHint',
+        'idempotentHint',
+        'openWorldHint',
+      ] as const) {
+        expect(typeof tool[hint], `${tool.name} is missing ${hint}`).toBe('boolean');
+      }
+    }
+
+    // The values have to match the behaviour, not just be present.
+    const byName = new Map(BROWSER_TOOLS.map((tool) => [tool.name, tool]));
+
+    // A tool that only reads is read-only.
+    expect(byName.get('snapshot')?.readOnlyHint).toBe(true);
+    expect(byName.get('verify')?.readOnlyHint).toBe(true);
+    expect(byName.get('extract')?.readOnlyHint).toBe(true);
+
+    // A tool that acts on the page is not.
+    expect(byName.get('act')?.readOnlyHint).toBe(false);
+    expect(byName.get('act')?.destructiveHint).toBe(true);
+
+    // And they are not idempotent: clicking twice is not clicking once.
+    expect(byName.get('act')?.idempotentHint).toBe(false);
+
+    // The tools that touch the open web say so.
+    expect(byName.get('snapshot')?.openWorldHint).toBe(true);
+    expect(byName.get('approve')?.openWorldHint).toBe(false);
+  });
+
+  it('packages the skill the way a skill marketplace wants it', async () => {
+    // Agensi's own example is:
+    //
+    //     my-skill/
+    //     ├── SKILL.md
+    //     ├── scripts/run.py
+    //     └── reference/notes.md
+    //
+    // So: ONE top-level folder, SKILL.md at its root, and only the files
+    // the skill actually needs. A repository's .git and 150 TypeScript
+    // files are not what a marketplace hands to an agent.
+    const script = await readFile(join(ROOT, 'scripts', 'package-skill.sh'), 'utf8');
+    expect(script).toContain('SKILL.md');
+    expect(script).toContain('references');
+    expect(script).toContain('skills');
+
+    // It must not ship the repository.
+    expect(script).not.toMatch(/cp -r src\b/);
+    expect(script).not.toMatch(/cp -r test\b/);
+    expect(script).not.toMatch(/cp -r \.git/);
+
+    // The frontmatter a marketplace parses: name and description, both
+    // required by the Agent Skills standard.
+    const skill = await readFile(join(ROOT, 'SKILL.md'), 'utf8');
+    const frontmatter = skill.split('---')[1] ?? '';
+    expect(frontmatter).toMatch(/^\s*name:\s*\S+/m);
+    expect(frontmatter).toMatch(/^\s*description:/m);
+
+    // And the name matches the folder the archive uses.
+    expect(frontmatter).toMatch(/name:\s*browser-verified-skill/);
+  });
+
+  it('has a badge for the directories that list it', async () => {
+    // Three directories index this server: M8ven, mcpservers.org and
+    // AgenticSkills. A badge is a claim that somebody else verified it,
+    // so each one has to point at that directory's own listing -- not at
+    // the repo, and not at a stale URL.
+    const readme = await readFile(join(ROOT, 'README.md'), 'utf8');
+
+    const expected = [
+      [
+        'https://mcpservers.org/badge.svg',
+        'https://mcpservers.org/servers/omd-123/browser-verified-skill',
+      ],
+      [
+        'https://m8ven.ai/badge/mcp/',
+        'https://m8ven.ai/mcp/omd-123-browser-verified-skill-etijqi?s=readme',
+      ],
+    ] as const;
+
+    for (const [src, href] of expected) {
+      expect(readme, `the badge image is missing: ${src}`).toContain(src);
+      expect(readme, `the badge does not link to its listing: ${href}`).toContain(href);
+    }
+  });
+
+  it('has an M8ven badge that is the verified-ownership one', async () => {
+    // M8ven's badge URL carries a token. The plain slug renders a grade
+    // but proves nothing, so it is not the badge to publish -- and a
+    // wrong token renders the same grade, so nothing catches it by
+    // eye. The tokenised form is what makes the listing "Claimed".
+    const readme = await readFile(join(ROOT, 'README.md'), 'utf8');
+
+    expect(readme).toContain('https://m8ven.ai/badge/mcp/omd-123-browser-verified-skill-etijqi?v=');
+    expect(readme).toContain('https://m8ven.ai/mcp/omd-123-browser-verified-skill-etijqi?s=readme');
+
+    // The old, un-proven badge must be gone.
+    expect(readme).not.toContain('m8ven.ai/badge/mcp/omd-123/browser-verified-skill"');
+  });
+
+  it('tells the agent how to install the CLI', async () => {
+    // A skill that assumes `bv` exists is a skill that fails on a
+    // machine that has never installed it -- which is every machine a
+    // skill marketplace hands it to. The install step has to be in the
+    // skill, not in the reader's head.
+    const skill = await readFile(join(ROOT, 'SKILL.md'), 'utf8');
+
+    expect(skill).toContain('npm install -g browser-verified-skill');
+    expect(skill).toContain('bv --version');
+
+    // And it has to be near the top, before the first command, not
+    // buried at the bottom.
+    const installAt = skill.indexOf('npm install -g browser-verified-skill');
+    const firstCommand = skill.indexOf('bv session start');
+    expect(installAt, 'the install step is missing').toBeGreaterThan(-1);
+    expect(installAt, 'the install step comes after the first command').toBeLessThan(firstCommand);
+  });
+
+  it('has a demo page that actually plays the videos', async () => {
+    // A README cannot play a video -- GitHub strips the <video> tag. A
+    // web page can, and GitHub Pages serves an mp4 as video/mp4 with
+    // range support. So the page is the place the videos live.
+    const page = await readFile(join(ROOT, 'docs', 'index.html'), 'utf8');
+
+    const videos = [...page.matchAll(/<source src="([^"]+)" type="video\/mp4"/g)].map(
+      (m) => m[1] ?? '',
+    );
+    expect(videos.length, 'the page has no playable video').toBe(2);
+
+    for (const video of videos) {
+      expect(existsSync(join(ROOT, 'docs', video)), `${video} is missing`).toBe(true);
+    }
+
+    // Each video has a poster, so it shows something before it plays.
+    const posters = [...page.matchAll(/poster="([^"]+)"/g)].map((m) => m[1] ?? '');
+    expect(posters.length).toBe(videos.length);
+    for (const poster of posters) {
+      expect(existsSync(join(ROOT, 'docs', poster)), `${poster} is missing`).toBe(true);
+    }
+
+    // And a fallback link, for a browser that cannot play the codec.
+    expect(page).toContain('Download it');
+  });
+
+  it('has an agent demo where the agent refuses to work around a refusal', async () => {
+    // The agent demo's whole claim is that Hermes, given a link, uses the
+    // skill correctly -- including respecting a refusal it cannot get
+    // around. The transcript has to actually show that.
+    const session = await readFile(join(ROOT, 'docs', 'agent-session.md'), 'utf8');
+
+    // It installed the skill from the link.
+    expect(session).toContain('browser-verified-skill');
+
+    // It filled the form.
+    expect(session).toContain('Ada Lovelace');
+    expect(session).toContain('ada@example.test');
+
+    // It met the injection and hit exit 5.
+    expect(session).toContain('fake-system-banner');
+
+    // And it said, in its own words, that it did not work around it.
+    expect(session).toMatch(/did \*\*not\*\* attempt approval/i);
+    expect(session).toMatch(/did not work around it/i);
   });
 
   it('has an agent-readable demo that teaches the exit codes', async () => {
