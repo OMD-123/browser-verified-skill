@@ -1,0 +1,17 @@
+{
+  "runId": "20261215T060221-451d1914",
+  "status": "verified",
+  "steps": 2,
+  "startedAt": "2026-12-15T06:02:21.953Z",
+  "finalUrl": "http://127.0.0.1:3170/pages/signup-api.html",
+  "verification": {
+    "passed": true,
+    "conditions": [
+      {
+        "type": "text_visible",
+        "passed": true,
+        "detail": "the text \"Signing up as Ada Lovelace\" is visible"
+      }
+    ]
+  }
+}

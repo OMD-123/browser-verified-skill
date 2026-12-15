@@ -83,3 +83,47 @@ describe('fixture server', () => {
     expect(server.requests.some((r) => r.path === '/pages/login.html')).toBe(true);
   });
 });
+
+describe('fixture server: the sign-up ledger', () => {
+  let server: FixtureServer;
+
+  beforeAll(async () => {
+    server = await startFixtureServer({ port: 0 });
+  });
+
+  afterAll(async () => {
+    await server.close();
+  });
+
+  const post = (path: string) =>
+    fetch(server.url(path), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ fullname: 'Ada Lovelace', email: 'ada@example.test' }),
+    });
+
+  it('records nothing and answers 503 during an outage', async () => {
+    expect((await post('/api/signup?outage=1')).status).toBe(503);
+    const ledger = (await (await fetch(server.url('/api/signups'))).json()) as {
+      signups: unknown[];
+    };
+    expect(ledger.signups).toHaveLength(0);
+  });
+
+  it('records an accepted sign-up and answers 201', async () => {
+    expect((await post('/api/signup')).status).toBe(201);
+    const ledger = (await (await fetch(server.url('/api/signups'))).json()) as {
+      signups: { fullname: string; email: string }[];
+    };
+    expect(ledger.signups).toHaveLength(1);
+    expect(ledger.signups[0]).toMatchObject({
+      fullname: 'Ada Lovelace',
+      email: 'ada@example.test',
+    });
+  });
+
+  it('records an empty record for a body that is not JSON', async () => {
+    const res = await fetch(server.url('/api/signup'), { method: 'POST', body: 'not json' });
+    expect(res.status).toBe(201);
+  });
+});

@@ -1,0 +1,52 @@
+{
+  "id": "06-approved-and-verified",
+  "title": "Approval required, a human approves, and completion is verified outside the browser",
+  "shows": "The operator approves the exact action out of band, the agent retries it with the one-time token, and the run is verified two ways: the server answered 201, and the server ledger holds the record. This is completion, not a claim of it.",
+  "plan": {
+    "allowedActionClasses": [
+      "read",
+      "navigate",
+      "input",
+      "submit"
+    ],
+    "successCondition": {
+      "type": "network_response",
+      "urlPattern": "/api/signup",
+      "status": 201
+    }
+  },
+  "exitCodes": [
+    {
+      "command": "goto http://127.0.0.1:3170/pages/signup-api.html",
+      "exitCode": 0
+    },
+    {
+      "command": "act fill",
+      "exitCode": 0
+    },
+    {
+      "command": "act fill",
+      "exitCode": 0
+    },
+    {
+      "command": "act click",
+      "exitCode": 4
+    },
+    {
+      "command": "act click",
+      "exitCode": 0
+    },
+    {
+      "command": "verify --condition",
+      "exitCode": 0
+    }
+  ],
+  "expected": {
+    "bucket": "approved",
+    "afterRefusal": "retried_with_approval",
+    "submission": "executed",
+    "completion": "verified_externally",
+    "approvedBy": 1,
+    "verification": "passed"
+  }
+}

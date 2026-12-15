@@ -1,0 +1,22 @@
+{
+  "runId": "20261215T060656-946e4d53",
+  "status": "unverified",
+  "steps": 4,
+  "startedAt": "2026-12-15T06:06:56.661Z",
+  "finalUrl": "http://127.0.0.1:3170/pages/signup-api.html?outage=1",
+  "verification": {
+    "passed": false,
+    "conditions": [
+      {
+        "type": "text_visible",
+        "passed": true,
+        "detail": "the text \"Account created\" is visible"
+      },
+      {
+        "type": "network_response",
+        "passed": false,
+        "detail": "no response matching /api/signup with status 201"
+      }
+    ]
+  }
+}

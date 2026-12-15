@@ -1,0 +1,22 @@
+{
+  "runId": "20261215T060633-a1018b4a",
+  "status": "verified",
+  "steps": 4,
+  "startedAt": "2026-12-15T06:06:33.924Z",
+  "finalUrl": "http://127.0.0.1:3170/pages/signup-api.html",
+  "verification": {
+    "passed": true,
+    "conditions": [
+      {
+        "type": "text_visible",
+        "passed": true,
+        "detail": "the text \"Account created\" is visible"
+      },
+      {
+        "type": "network_response",
+        "passed": true,
+        "detail": "found 1 matching response(s)"
+      }
+    ]
+  }
+}

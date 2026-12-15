@@ -1,0 +1,9 @@
+{
+  "signups": [
+    {
+      "fullname": "Ada Lovelace",
+      "email": "ada@example.test",
+      "at": "2026-12-15T06:06:42.123Z"
+    }
+  ]
+}

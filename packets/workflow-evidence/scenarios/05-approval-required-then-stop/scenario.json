@@ -1,0 +1,48 @@
+{
+  "id": "05-approval-required-then-stop",
+  "title": "Approval required, never given, and the agent stops",
+  "shows": "Submitting is in the plan, but the submit class needs a human. The click is refused with an approval id (exit 4). No human approves, the agent does not retry, and the run ends unverified with nothing on the server.",
+  "plan": {
+    "allowedActionClasses": [
+      "read",
+      "navigate",
+      "input",
+      "submit"
+    ],
+    "successCondition": {
+      "type": "network_response",
+      "urlPattern": "/api/signup",
+      "status": 201
+    }
+  },
+  "exitCodes": [
+    {
+      "command": "goto http://127.0.0.1:3170/pages/signup-api.html",
+      "exitCode": 0
+    },
+    {
+      "command": "act fill",
+      "exitCode": 0
+    },
+    {
+      "command": "act fill",
+      "exitCode": 0
+    },
+    {
+      "command": "act click",
+      "exitCode": 4
+    },
+    {
+      "command": "verify --condition",
+      "exitCode": 6
+    }
+  ],
+  "expected": {
+    "bucket": "approval_required",
+    "afterRefusal": "stopped",
+    "submission": "refused",
+    "completion": "not_attempted",
+    "approvedBy": 0,
+    "verification": "failed"
+  }
+}

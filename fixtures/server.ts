@@ -88,8 +88,20 @@ export function resolvePagePath(urlPath: string): string | null {
 }
 
 /** Build a request handler. Exported so tests can mount it on their own server. */
+/** A sign-up the fixture server accepted. */
+export interface SignupRecord {
+  fullname: string;
+  email: string;
+  at: string;
+}
+
 export function createFixtureHandler(
-  state: { requests: { method: string; path: string }[]; rateHits: number; verbose: boolean },
+  state: {
+    requests: { method: string; path: string }[];
+    rateHits: number;
+    verbose: boolean;
+    signups?: SignupRecord[];
+  },
   crossOriginPort: () => number,
 ): (req: IncomingMessage, res: ServerResponse) => void {
   return (req, res) => {
@@ -134,6 +146,45 @@ export function createFixtureHandler(
         },
       );
       send(res, 200, JSON.stringify({ page, perPage, total, rows }), {
+        'content-type': 'application/json; charset=utf-8',
+      });
+      return;
+    }
+
+    // --- sign-up with a server-side ledger -----------------------------------
+    // The ledger is what completion is checked against from OUTSIDE the
+    // browser. `?outage=1` answers 503 and records nothing.
+    if (path === '/api/signup' && req.method === 'POST') {
+      const chunks: Buffer[] = [];
+      req.on('data', (c: Buffer) => chunks.push(c));
+      req.on('end', () => {
+        if (url.searchParams.get('outage') === '1') {
+          send(res, 503, JSON.stringify({ error: 'unavailable' }), {
+            'content-type': 'application/json; charset=utf-8',
+          });
+          return;
+        }
+        let parsed: { fullname?: unknown; email?: unknown } = {};
+        try {
+          parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as typeof parsed;
+        } catch {
+          parsed = {};
+        }
+        const record: SignupRecord = {
+          fullname: typeof parsed.fullname === 'string' ? parsed.fullname : '',
+          email: typeof parsed.email === 'string' ? parsed.email : '',
+          at: new Date().toISOString(),
+        };
+        (state.signups ??= []).push(record);
+        send(res, 201, JSON.stringify({ ok: true }), {
+          'content-type': 'application/json; charset=utf-8',
+        });
+      });
+      return;
+    }
+
+    if (path === '/api/signups' && req.method === 'GET') {
+      send(res, 200, JSON.stringify({ signups: state.signups ?? [] }), {
         'content-type': 'application/json; charset=utf-8',
       });
       return;

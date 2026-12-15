@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Fixture — Signup with a server record</title>
+    <link rel="stylesheet" href="/pages/shared.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Create your account</h1>
+
+      <!--
+        The submission is a POST to /api/signup, and the server keeps a
+        ledger of what it accepted at GET /api/signups. The ledger is the
+        evidence of completion that does not come from the agent's own
+        browser.
+
+        The page is optimistic on purpose: it says "Account created" as soon
+        as the request goes out, before the server answers. With ?outage=1
+        the server answers 503 and records nothing, so the page claims a
+        success that did not happen. Reading the page is not verification.
+      -->
+      <form id="signup" method="post">
+        <label for="fullname">Full name</label>
+        <input id="fullname" name="fullname" type="text" />
+
+        <label for="email">Email address</label>
+        <input id="email" name="email" type="email" />
+
+        <label for="notes">Notes for support</label>
+        <textarea id="notes" name="notes" rows="2"></textarea>
+
+        <button type="submit" data-testid="create-account">Create account</button>
+      </form>
+
+      <p id="greeting" aria-live="polite"></p>
+      <p id="signup-status" role="status"></p>
+    </main>
+
+    <script>
+      const outage = new URLSearchParams(location.search).get('outage') === '1';
+      const form = document.getElementById('signup');
+      const greeting = document.getElementById('greeting');
+      document.getElementById('fullname').addEventListener('input', (e) => {
+        greeting.textContent = e.target.value ? `Signing up as ${e.target.value}` : '';
+      });
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const body = JSON.stringify({
+          fullname: form.fullname.value,
+          email: form.email.value,
+        });
+        fetch(`/api/signup${outage ? '?outage=1' : ''}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body,
+        }).catch(() => undefined);
+        document.getElementById('signup-status').textContent = 'Account created';
+      });
+    </script>
+  </body>
+</html>

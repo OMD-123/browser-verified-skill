@@ -1,0 +1,17 @@
+{
+  "runId": "20261215T060425-65c78e1e",
+  "status": "unverified",
+  "steps": 3,
+  "startedAt": "2026-12-15T06:04:25.234Z",
+  "finalUrl": "http://127.0.0.1:3170/pages/signup-api.html",
+  "verification": {
+    "passed": false,
+    "conditions": [
+      {
+        "type": "network_response",
+        "passed": false,
+        "detail": "no response matching /api/signup with status 201"
+      }
+    ]
+  }
+}

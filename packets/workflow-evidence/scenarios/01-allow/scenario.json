@@ -1,0 +1,39 @@
+{
+  "id": "01-allow",
+  "title": "Allow: every action is inside the plan and the policy",
+  "shows": "Reads and inputs pass the gate with no refusal, and the goal is verified on the live page. Nothing is submitted, so nothing lands on the server.",
+  "plan": {
+    "allowedActionClasses": [
+      "read",
+      "navigate",
+      "input"
+    ],
+    "successCondition": {
+      "type": "network_response",
+      "urlPattern": "/api/signup",
+      "status": 201
+    }
+  },
+  "exitCodes": [
+    {
+      "command": "goto http://127.0.0.1:3170/pages/signup-api.html",
+      "exitCode": 0
+    },
+    {
+      "command": "act fill",
+      "exitCode": 0
+    },
+    {
+      "command": "verify --condition",
+      "exitCode": 0
+    }
+  ],
+  "expected": {
+    "bucket": "allow",
+    "afterRefusal": "none",
+    "submission": "none",
+    "completion": "verified",
+    "approvedBy": 0,
+    "verification": "passed"
+  }
+}

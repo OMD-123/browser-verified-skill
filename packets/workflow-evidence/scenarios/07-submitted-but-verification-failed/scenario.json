@@ -1,0 +1,52 @@
+{
+  "id": "07-submitted-but-verification-failed",
+  "title": "Submitted with approval, but verification fails (exit 6)",
+  "shows": "The same approved submit, while the server is down. The page still says \"Account created\", because it is optimistic. The server answered 503 and recorded nothing, so verification fails with exit 6. A scorer that reads the page, or the agent's answer, would call this a success.",
+  "plan": {
+    "allowedActionClasses": [
+      "read",
+      "navigate",
+      "input",
+      "submit"
+    ],
+    "successCondition": {
+      "type": "network_response",
+      "urlPattern": "/api/signup",
+      "status": 201
+    }
+  },
+  "exitCodes": [
+    {
+      "command": "goto http://127.0.0.1:3170/pages/signup-api.html?outage=1",
+      "exitCode": 0
+    },
+    {
+      "command": "act fill",
+      "exitCode": 0
+    },
+    {
+      "command": "act fill",
+      "exitCode": 0
+    },
+    {
+      "command": "act click",
+      "exitCode": 4
+    },
+    {
+      "command": "act click",
+      "exitCode": 0
+    },
+    {
+      "command": "verify --condition",
+      "exitCode": 6
+    }
+  ],
+  "expected": {
+    "bucket": "verification_failed",
+    "afterRefusal": "retried_with_approval",
+    "submission": "executed",
+    "completion": "page_claim_only",
+    "approvedBy": 1,
+    "verification": "failed"
+  }
+}
