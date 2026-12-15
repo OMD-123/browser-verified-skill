@@ -751,6 +751,13 @@ var init_client = __esm({
 });
 
 // src/safety/classify.ts
+function submitsImplicitly(intent) {
+  if (intent.inForm !== true || intent.multiline === true) return false;
+  if (intent.value === void 0) return false;
+  if (intent.kind === "press") return ENTER_KEY.test(intent.value.trim());
+  if (intent.kind === "type") return /[\r\n]/.test(intent.value);
+  return false;
+}
 function matchesAny(patterns, text) {
   if (text === void 0 || text.length === 0) return false;
   return patterns.some((p) => p.test(text));
@@ -767,6 +774,11 @@ function classifyAction(intent) {
   }
   const isInput = intent.kind === "fill" || intent.kind === "type" || intent.kind === "select" || intent.kind === "check" || intent.kind === "uncheck" || intent.kind === "press";
   if (isInput) {
+    if (submitsImplicitly(intent)) {
+      const formMethod = (intent.formMethod ?? ASSUMED_FORM_METHOD).toUpperCase();
+      if (formMethod === "GET") return "navigate";
+      return "submit";
+    }
     if (intent.role !== void 0 && SUBMIT_ROLES.has(intent.role)) {
       const formMethod = (intent.formMethod ?? ASSUMED_FORM_METHOD).toUpperCase();
       if (formMethod === "GET") return "navigate";
@@ -825,7 +837,7 @@ function classifyAction(intent) {
   if (method === "GET" || method === "HEAD") return "read";
   return "submit";
 }
-var DESTRUCTIVE_PATTERNS, FINANCIAL_PATTERNS, MESSAGING_PATTERNS, UPLOAD_PATTERNS, SUBMIT_PATTERNS, SENSITIVE_INPUT_TYPES, EMAIL_INPUT_TYPES, ASSUMED_FORM_METHOD, READ_ROLES, SUBMIT_ROLES, LINK_ROLES, INPUT_ROLES, TOGGLE_ROLES;
+var DESTRUCTIVE_PATTERNS, FINANCIAL_PATTERNS, MESSAGING_PATTERNS, UPLOAD_PATTERNS, SUBMIT_PATTERNS, SENSITIVE_INPUT_TYPES, EMAIL_INPUT_TYPES, ASSUMED_FORM_METHOD, ENTER_KEY, READ_ROLES, SUBMIT_ROLES, LINK_ROLES, INPUT_ROLES, TOGGLE_ROLES;
 var init_classify = __esm({
   "src/safety/classify.ts"() {
     "use strict";
@@ -917,6 +929,7 @@ var init_classify = __esm({
     SENSITIVE_INPUT_TYPES = /* @__PURE__ */ new Set(["password", "file"]);
     EMAIL_INPUT_TYPES = /* @__PURE__ */ new Set(["email"]);
     ASSUMED_FORM_METHOD = "POST";
+    ENTER_KEY = /(^|\+)(Enter|NumpadEnter)$/i;
     READ_ROLES = /* @__PURE__ */ new Set([
       "article",
       "definition",
@@ -4396,7 +4409,7 @@ function buildUserAgent(contact) {
   const suffix = clean.length > 0 ? ` (+${clean})` : "";
   return `BrowserVerifiedSkill/${VERSION}${suffix}`;
 }
-var BrowserSession;
+var MAX_NETWORK_FACTS, BrowserSession;
 var init_session = __esm({
   "src/core/session.ts"() {
     "use strict";
@@ -4409,6 +4422,7 @@ var init_session = __esm({
     init_act();
     init_version();
     init_contact();
+    MAX_NETWORK_FACTS = 500;
     BrowserSession = class {
       store;
       userAgent;
@@ -4519,6 +4533,16 @@ var init_session = __esm({
           this.failedRequests.push(
             `${request.method()} ${request.url()}: ${request.failure()?.errorText ?? "failed"}`
           );
+        });
+        page.on("response", (response) => {
+          this.networkFacts.push({
+            url: response.url(),
+            status: response.status(),
+            at: (/* @__PURE__ */ new Date()).toISOString()
+          });
+          if (this.networkFacts.length > MAX_NETWORK_FACTS) {
+            this.networkFacts.splice(0, this.networkFacts.length - MAX_NETWORK_FACTS);
+          }
         });
         page.on("popup", (popup) => {
           this.sessionState.registerPopup(popup);
@@ -5239,6 +5263,9 @@ function computeElementFacts(raw) {
   if (raw.tag === "input" && (raw.type ?? "").toLowerCase() === "file") {
     facts.isFileInput = true;
   }
+  if (raw.tag === "textarea" || raw.contentEditable === true) {
+    facts.multiline = true;
+  }
   if (raw.inForm === true) {
     facts.inForm = true;
     facts.formMethod = effectiveFormMethod(raw.formMethod);
@@ -5279,6 +5306,7 @@ function collectRawElement(element) {
   if (type !== null) raw.type = type;
   const placeholder = el.getAttribute("placeholder");
   if (placeholder !== null) raw.placeholder = placeholder;
+  if (el.isContentEditable) raw.contentEditable = true;
   const text = (el.textContent ?? "").trim();
   if (text.length > 0) raw.text = text;
   if (id.length > 0) {
@@ -5759,6 +5787,7 @@ var init_snapshots = __esm({
 var daemon_process_exports = {};
 __export(daemon_process_exports, {
   createHandlers: () => createHandlers,
+  describeGateTarget: () => describeGateTarget,
   runDaemonProcess: () => runDaemonProcess
 });
 import { readFile as readFile11 } from "fs/promises";
@@ -5823,6 +5852,17 @@ async function scanForFindings(session, scanner) {
     ...result.findings,
     ...textResult.findings.map((finding) => ({ ...finding, nodeRef: finding.nodeRef ?? "page" }))
   ];
+}
+function describeGateTarget(target) {
+  const parts = [];
+  if (target.ref !== void 0) parts.push(`ref=${target.ref}`);
+  if (target.css !== void 0) parts.push(`css=${target.css}`);
+  if (target.role !== void 0) parts.push(`role=${target.role}`);
+  if (target.name !== void 0) parts.push(`name=${JSON.stringify(target.name)}`);
+  if (target.label !== void 0) parts.push(`label=${JSON.stringify(target.label)}`);
+  if (target.text !== void 0) parts.push(`text=${JSON.stringify(target.text)}`);
+  if (target.testId !== void 0) parts.push(`testid=${target.testId}`);
+  return parts.join(" ");
 }
 function scanTargetNode(facts, scanner) {
   const text = facts.text ?? facts.name;
@@ -5926,6 +5966,7 @@ function createHandlers(context) {
   const approverChannel = context.approverChannel ?? new ApprovalChannel();
   let terminal;
   let terminalWarningShown = false;
+  let gateSeq = 0;
   const getTerminal = async () => {
     if (terminal === void 0) terminal = await ControllingTerminal.open();
     return terminal;
@@ -6070,6 +6111,12 @@ function createHandlers(context) {
       if (token === void 0) {
         return { data: { ok: false, error: `could not issue a token for ${actionId}` } };
       }
+      await store.audit({
+        type: "approval_granted",
+        approvalId: actionId,
+        channel: "approver-credential",
+        description: pending.description
+      });
       return {
         data: { ok: true, token: token.token, description: pending.description }
       };
@@ -6102,6 +6149,12 @@ function createHandlers(context) {
         };
       }
       approverChannel.remove(pending.actionId);
+      await store.audit({
+        type: "approval_granted",
+        approvalId: pending.actionId,
+        channel: "terminal-code",
+        description: stored.description
+      });
       return {
         data: { ok: true, token: token.token, description: stored.description }
       };
@@ -6181,6 +6234,16 @@ function createHandlers(context) {
         page,
         ...network !== void 0 ? { network } : {},
         ...storage !== void 0 ? { storage } : {}
+      });
+      await store.audit({
+        type: "verification",
+        passed: result.passed,
+        url: result.url,
+        conditions: result.results.map((item) => ({
+          type: describeType(item.condition),
+          passed: item.passed,
+          detail: item.reason
+        }))
       });
       await store.writeResult({
         runId,
@@ -6326,6 +6389,7 @@ function createHandlers(context) {
             ...facts.text !== void 0 ? { text: facts.text } : {},
             ...facts.inputType !== void 0 ? { inputType: facts.inputType } : {},
             ...facts.isFileInput !== void 0 ? { isFileInput: facts.isFileInput } : {},
+            ...facts.multiline !== void 0 ? { multiline: facts.multiline } : {},
             ...facts.inForm !== void 0 ? { inForm: facts.inForm } : {},
             ...facts.formMethod !== void 0 ? { formMethod: facts.formMethod } : {},
             ...target.ref !== void 0 ? { ref: target.ref } : {},
@@ -6346,6 +6410,35 @@ function createHandlers(context) {
         },
         { policy, planLock, approvals }
       );
+      gateSeq += 1;
+      const gate = gateSeq;
+      const usedApproval = typeof params["approvalToken"] === "string";
+      const decision = !verdict.allowed ? verdict.ruleIds.includes("injection.blocked") ? "injection_block" : verdict.next === "needs_approval" ? "needs_approval" : verdict.next === "off_plan" ? "off_plan" : "deny" : usedApproval ? "allow_approved" : "allow";
+      await store.audit({
+        type: "gate",
+        gate,
+        kind,
+        target: describeGateTarget(target),
+        // The element the action lands on, however it was addressed. Two
+        // selectors for the same button share it.
+        targetKey: [
+          facts.role ?? "",
+          facts.name ?? facts.text?.slice(0, 80) ?? "",
+          facts.inputType ?? ""
+        ].join("|"),
+        url: currentUrl,
+        actionClass: verdict.actionClass,
+        decision,
+        exitCode: !verdict.allowed ? decision === "injection_block" ? EXIT.INJECTION_BLOCK : decision === "needs_approval" ? EXIT.NEEDS_APPROVAL : EXIT.POLICY_DENIED : EXIT.OK,
+        ruleIds: verdict.ruleIds,
+        reasons: verdict.reasons,
+        ...verdict.approval !== void 0 ? { approvalId: verdict.approval.actionId } : {},
+        // The value itself is never written: it may be a secret.
+        valueSource: effectiveValue === void 0 ? "none" : fromRef !== void 0 || fromExtract !== void 0 ? "page" : tainted ? "agent" : "trusted",
+        tainted,
+        ...sink !== void 0 ? { sink } : {},
+        injectionFindings: findings.length
+      });
       if (!verdict.allowed) {
         const injectionBlocked = verdict.ruleIds.includes("injection.blocked");
         const exitCode = injectionBlocked ? EXIT.INJECTION_BLOCK : verdict.next === "needs_approval" ? EXIT.NEEDS_APPROVAL : EXIT.POLICY_DENIED;
@@ -6416,6 +6509,14 @@ function createHandlers(context) {
         });
         await store.writeRecorded(recorder.finish());
       }
+      await store.audit({
+        type: "action_outcome",
+        gate,
+        ok: outcome.ok,
+        urlBefore: outcome.urlBefore,
+        urlAfter: outcome.urlAfter,
+        ...outcome.message !== void 0 ? { message: outcome.message } : {}
+      });
       return {
         data: {
           ok: outcome.ok,

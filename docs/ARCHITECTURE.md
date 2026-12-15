@@ -228,7 +228,8 @@ browser-dependent modules be tested against the local fixture site.
 
 ```text
 .bv/runs/<runId>/
-├── audit.jsonl        # append-only, one JSON object per line, secrets masked
+├── audit.jsonl        # append-only, one JSON object per line, secrets masked:
+│                      #   step, gate, action_outcome, approval_granted, verification
 ├── trace.zip          # Playwright trace, post-processed for secrets
 ├── network.har        # HAR with redacted headers
 ├── result.json        # final status, verification result, counters

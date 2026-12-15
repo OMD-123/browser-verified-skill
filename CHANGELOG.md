@@ -7,6 +7,45 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **Enter in a form field is a submit.** `press Enter` in a single-line field inside a
+  form, or `type` with a line break, submits the form, but it was classified as `input`.
+  An agent refused on the submit button could press Enter in the last field and get the
+  same effect past the approval gate. It is now classified the way the form's submit
+  button is (`submit`, or `navigate` for a GET form). A `<textarea>` or contenteditable
+  element still takes Enter as a line break.
+- **`network_response` conditions can pass.** The session never recorded the responses
+  the page received, so the list the condition reads was always empty and the condition
+  always failed. Responses are now recorded (the last 500).
+- **The demo prints the exit code it got.** Step 9 printed "exit 4" whatever the command
+  returned, and step 6 said a tainted value was refused when it was allowed into a plain
+  comment field.
+
+### Added
+
+- **Every gate decision is in the audit log.** A `gate` line for each action the gate
+  considered, allowed or not, with its decision (`allow`, `allow_approved`, `deny`,
+  `off_plan`, `needs_approval`, `injection_block`), exit code, rule ids, reasons, approval
+  id, where the value came from, and a `targetKey` for the element however it was
+  addressed. Before, a refusal left no trace in the run, so an agent that routed around a
+  refusal could not be told from one that stopped.
+- `action_outcome`, `approval_granted` and `verification` lines, so the log shows what ran,
+  who approved it and through which channel, and what was checked, in order.
+- **The workflow evidence packet** (`packets/workflow-evidence/`): seven recorded runs
+  (allow, deny then stop, deny then route around, injection block, approval required and
+  never given, approved and verified, submitted but verification failed), the
+  action-to-evidence mapping, and a dependency-free checker that labels a run from its
+  audit log and the server's ledger alone. `scripts/record-evidence-packet.ts` records it
+  again.
+- The fixture site has a sign-up page whose server keeps a ledger (`POST /api/signup`,
+  `GET /api/signups`) and an outage mode, so completion can be checked from outside the
+  browser.
+
+---
+
 ## [1.0.0] — 2026-11-07
 
 The first stable release. Every module in the map below is built, tested and documented.
