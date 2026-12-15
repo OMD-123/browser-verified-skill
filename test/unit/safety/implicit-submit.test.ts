@@ -21,6 +21,12 @@ describe('implicit form submission', () => {
     expect(classifyAction({ kind: 'type', value: 'ada@example.test\n', ...field })).toBe('submit');
   });
 
+  it('assumes a POST form when the form method is not known', () => {
+    expect(classifyAction({ kind: 'press', value: 'Enter', role: 'textbox', inForm: true })).toBe(
+      'submit',
+    );
+  });
+
   it('treats Enter in a GET form as navigation, as a submit button there is', () => {
     expect(classifyAction({ kind: 'press', value: 'Enter', ...field, formMethod: 'GET' })).toBe(
       'navigate',
