@@ -3,3 +3,7 @@ dist/
 coverage/
 scripts/bv.mjs
 scripts/acceptance.mjs
+
+# Recorded evidence: hashed in MANIFEST.json, kept exactly as recorded.
+packets/workflow-evidence/scenarios/
+packets/workflow-evidence/MANIFEST.json
